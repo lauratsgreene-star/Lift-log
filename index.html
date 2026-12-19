@@ -63,6 +63,12 @@ li.item .t{flex:1;font-weight:700}li.item .s{color:var(--mute);font-size:14px;fo
 #reader{border-radius:18px;overflow:hidden;background:#000}
 .res{display:grid;gap:6px}
 .res button{width:100%;text-align:left;display:grid;gap:2px;padding:10px 12px;background:var(--field);border:0;border-radius:14px;box-shadow:none}
+.gain{display:grid;gap:4px;padding:10px 0;border-bottom:1.5px dashed var(--line)}.gain:last-child{border-bottom:0}
+.gain .top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.gain b{font-weight:800}.gain .s{color:var(--mute);font-size:14px}
+.badge{flex:none;font-size:13px;font-weight:800;border-radius:999px;padding:2px 10px;background:#e3f6ec;color:#2f9e6f}
+.badge.flat{background:#f3eaff;color:var(--acc)}.badge.down{background:#ffeae3;color:#c25a43}
+.res .rh{font-size:12px;font-weight:800;color:var(--acc);padding:4px 4px 0}
 .res .s{font-size:13px;color:var(--mute);font-weight:400}
 .hint{color:var(--mute);font-size:14px;margin:8px 0 0}
 .empty{color:var(--mute);text-align:center;padding:18px 8px}
@@ -140,12 +146,15 @@ nav button[aria-current=true]{background:linear-gradient(120deg,var(--acc),var(-
     <div class="chips" id="meals"></div>
     <h2>Add food</h2>
     <form id="ffood" class="card row">
-      <label>Food<input id="fname" required placeholder="e.g. Greek yoghurt" autocomplete="off"></label>
-      <div class="row r2"><button type="button" id="fsearch" class="soft">🔍 Search foods</button><button type="button" id="fscan" class="soft">📷 Scan barcode</button></div>
+      <label>Food<input id="fname" required placeholder="Start typing, e.g. chicken breast" autocomplete="off"></label>
+      <ul id="fres" class="res" hidden></ul>
+      <div id="famt" class="row" hidden>
+        <div class="row r2"><label>How much?<input id="fq" type="number" inputmode="decimal" min="0" step="any"></label><label>Unit<select id="fu"></select></label></div>
+        <p class="hint" id="fper" style="margin:0"></p>
+      </div>
+      <div class="row r2"><button type="button" id="fsearch" class="soft">🔍 Packaged foods</button><button type="button" id="fscan" class="soft">📷 Scan barcode</button></div>
       <div id="reader" hidden></div>
       <p class="hint" id="fautoh" hidden></p>
-      <ul id="fres" class="res" hidden></ul>
-      <div id="famt" class="row" hidden><label>How much did you have? (grams)<input id="fg" type="number" inputmode="decimal" min="0" step="any"></label><p class="hint" id="fper" style="margin:0"></p></div>
       <div class="row r3">
         <label>Protein g<input id="fp" type="number" inputmode="decimal" step="any" min="0" value=""></label>
         <label>Carbs g<input id="fc" type="number" inputmode="decimal" step="any" min="0" value=""></label>
@@ -186,7 +195,25 @@ nav button[aria-current=true]{background:linear-gradient(120deg,var(--acc),var(-
       <div class="stat" id="wstat"></div>
       <svg id="wchart" height="180" role="img" aria-label="Bodyweight over time"></svg>
     </div>
-    <h2>Lifts</h2>
+    <h2>Measurements</h2>
+    <form id="fmeas" class="card row">
+      <div class="row r3">
+        <label>Waist cm<input id="m-waist" type="number" inputmode="decimal" step="any" min="0"></label>
+        <label>Hips cm<input id="m-hips" type="number" inputmode="decimal" step="any" min="0"></label>
+        <label>Chest cm<input id="m-chest" type="number" inputmode="decimal" step="any" min="0"></label>
+        <label>Thigh cm<input id="m-thigh" type="number" inputmode="decimal" step="any" min="0"></label>
+        <label>Arm cm<input id="m-arm" type="number" inputmode="decimal" step="any" min="0"></label>
+      </div>
+      <button class="go">Save measurements</button>
+    </form>
+    <div class="card" style="margin-top:12px">
+      <ul id="mtable"></ul>
+      <div class="pick" id="mpick"></div>
+      <svg id="mchart" height="180" role="img" aria-label="Measurement over time" style="margin-top:10px"></svg>
+    </div>
+    <h2>Strength gains</h2>
+    <ul class="card" id="gains"></ul>
+    <h2>Lift by lift</h2>
     <label>Exercise<select id="pex"></select></label>
     <div class="card" style="margin-top:12px">
       <div class="stat" id="lstat"></div>
@@ -203,6 +230,7 @@ nav button[aria-current=true]{background:linear-gradient(120deg,var(--acc),var(-
         <label>Fat g<input id="tf" type="number" inputmode="numeric" min="0"></label>
       </div>
       <p class="hint" id="tk"></p>
+      <label>Goal weight kg<input id="tg" type="number" inputmode="decimal" step="any" min="0"></label>
       <button class="go">Save targets</button>
     </form>
     <h2>Quick-add meals</h2>
@@ -238,7 +266,7 @@ const kcal=o=>Math.round(4*(+o.p||0)+4*(+o.c||0)+9*(+o.f||0));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
 let days={};            // key -> {foods:[],sets:[],weight}
-let cfg={targets:{p:150,c:250,f:70},meals:[],plan:{done:{}}};
+let cfg={targets:{p:150,c:250,f:70},meals:[],plan:{done:{}},goal:63};
 let cur=key(new Date());
 let view='food';
 let db=null;
@@ -338,9 +366,12 @@ function rProg(){
   $('wt').value=day(cur).weight??'';
   const w=Object.keys(days).filter(k=>days[k].weight).sort().map(k=>[k,+days[k].weight]);
   const st=[];
-  if(w.length){st.push(['Latest',n(w.at(-1)[1])+'kg']);if(w.length>1){const ch=n(w.at(-1)[1]-w[0][1]);st.push(['Change',(ch>0?'+':'')+ch+'kg'])}}
-  $('wstat').innerHTML=st.map(([a,b])=>`<div><span class="num">${esc(b)}</span><small>${a}</small></div>`).join('');
+  if(w.length){const L=w.at(-1)[1];st.push(['Now',n(L)+'kg']);
+    if(w.length>1){const ch=n(L-w[0][1]);st.push(['Since start',(ch>0?'+':'')+ch+'kg'])}
+    if(cfg.goal){const tg=n(L-cfg.goal);st.push(['To goal ('+n(cfg.goal)+'kg)',tg>0?tg+'kg':'Reached ✿'])}}
+  $('wstat').innerHTML=st.map(([a,b])=>`<div><span class="num">${esc(b)}</span><small>${esc(a)}</small></div>`).join('');
   line($('wchart'),w,'kg');
+  rMeas();rGains();
   const ex=allEx(),sel=$('pex'),was=sel.value;
   sel.innerHTML=ex.length?ex.map(e=>`<option>${esc(e)}</option>`).join(''):'<option value="">No lifts logged yet</option>';
   if(ex.includes(was))sel.value=was;
@@ -355,7 +386,7 @@ function rLift(){
 }
 
 function rSet(){
-  const t=cfg.targets;$('tp').value=t.p;$('tc').value=t.c;$('tf').value=t.f;tk();
+  const t=cfg.targets;$('tp').value=t.p;$('tc').value=t.c;$('tf').value=t.f;$('tg').value=cfg.goal??'';tk();
   $('mlist').innerHTML=cfg.meals.length?cfg.meals.map((m,i)=>`<li class="item"><span class="t">${esc(m.name)}<br><span class="s">P ${n(m.p)} · C ${n(m.c)} · F ${n(m.f)} · ${kcal(m)} kcal</span></span><button class="x" data-dm="${i}" aria-label="Delete meal">×</button></li>`).join(''):'<li class="empty">No saved meals yet.</li>';
   $('store').textContent='Food data from Open Food Facts (openfoodfacts.org).';
 }
@@ -430,40 +461,79 @@ $('rskip').onclick=()=>{clearInterval(rt);rleft=0;$('rest').hidden=true};
 
 /* ---------- Open Food Facts: search and barcode ---------- */
 const OFF='https://world.openfoodfacts.org',FIELDS='code,product_name,brands,nutriments,serving_quantity';
-let prod=null,scanner=null;
+let prod=null,scanner=null,offList=[],locList=[];
 const msg=t=>{const h=$('fautoh');h.hidden=!t;h.textContent=t||''};
 const has=p=>p&&p.nutriments&&['proteins_100g','carbohydrates_100g','fat_100g'].some(k=>p.nutriments[k]!=null);
 const pname=p=>(p.product_name||'Unnamed product')+(p.brands?' ('+p.brands.split(',')[0].trim()+')':'');
-function choose(p){
-  prod=p;$('fres').hidden=true;$('famt').hidden=false;
-  $('fg').value=n(+p.serving_quantity||100);applyAmt();$('fg').focus();
+const conv=p=>{const m=p.nutriments,sq=+p.serving_quantity;return{name:pname(p),p:+m.proteins_100g||0,c:+m.carbohydrates_100g||0,f:+m.fat_100g||0,u:sq>0?[['serving',sq]]:[]}};
+/* everyday ingredients, per 100g (UK-style carbs, fibre not counted) */
+const F=(name,p,c,f,u=[])=>({name,p,c,f,u});
+const FOODS=[
+ F('Chicken breast, raw',24,0,1.1,[['breast',150]]),F('Chicken breast, cooked',31,0,3.6,[['breast',120]]),F('Chicken thigh, skinless, raw',19,0,6,[['thigh',90]]),
+ F('Turkey breast, raw',24,0,1),F('Turkey mince, 5% fat, raw',21,0,5),
+ F('Beef mince, 5% fat, raw',21,0,5),F('Beef mince, 12% fat, raw',19,0,12),F('Beef mince, 20% fat, raw',17,0,20),F('Sirloin steak, lean, raw',22,0,6,[['steak',200]]),
+ F('Pork loin steak, raw',21,0,7,[['steak',150]]),F('Bacon, back rasher, raw',16,0,16,[['rasher',25]]),F('Ham, sliced',18,1.5,3,[['slice',15]]),
+ F('Salmon fillet, raw',20,0,13,[['fillet',120]]),F('Smoked salmon',23,0,5),F('Cod fillet, raw',18,0,0.7,[['fillet',140]]),
+ F('Tuna, tinned in water, drained',25,0,1,[['tin (drained)',102]]),F('Prawns, cooked',16,0,0.8),
+ F('Egg',12.5,0,9,[['egg (medium)',50],['egg (large)',58]]),F('Egg whites',10.9,0.7,0.2),
+ F('Milk, semi-skimmed',3.6,4.8,1.7,[['glass (200ml)',200]]),F('Milk, skimmed',3.5,5,0.1,[['glass (200ml)',200]]),F('Milk, whole',3.4,4.7,3.6,[['glass (200ml)',200]]),F('Oat milk',1,6.6,1.5,[['glass (200ml)',200]]),
+ F('Greek yoghurt, 0% fat',10,3.6,0,[['pot (170g)',170]]),F('Greek yoghurt, 5% fat',9,3,5,[['pot (170g)',170]]),F('Natural yoghurt, low fat',4.8,7,1),
+ F('Cottage cheese',11,3,4),F('Cheddar cheese',25,0.1,35,[['slice',20]]),F('Mozzarella',18,1,20,[['ball',125]]),F('Feta',15,1.5,20),F('Halloumi',21,2,25,[['slice',30]]),
+ F('Butter',0.6,0.6,82,[['tsp',5]]),F('Olive oil',0,0,100,[['tbsp',14],['tsp',5]]),F('Peanut butter',25,13,50,[['tbsp',16]]),
+ F('Almonds',21,7,50,[['handful',30]]),F('Walnuts',15,3.3,69,[['handful',30]]),F('Cashews',18,26,46,[['handful',30]]),
+ F('Porridge oats',11,60,8,[['portion',40]]),F('Granola',9,62,14,[['portion',45]]),F('Weetabix',12,69,2,[['biscuit',19]]),F('Cornflakes',7,84,0.9,[['portion',30]]),
+ F('Rice, white, cooked',2.7,28,0.3,[['cup',160]]),F('Rice, white, uncooked',7,79,0.6),F('Rice, brown, cooked',2.6,23,0.9,[['cup',160]]),F('Rice, brown, uncooked',7.5,73,2.7),
+ F('Pasta, cooked',5,30,0.9),F('Pasta, uncooked',12,71,1.5,[['portion',75]]),F('Pasta, wholewheat, uncooked',13,62,2.5,[['portion',75]]),
+ F('Couscous, cooked',4,23,0.3),F('Couscous, uncooked',13,70,2),F('Quinoa, cooked',4.4,17,1.9),
+ F('Bread, white',9,45,2,[['slice',38]]),F('Bread, wholemeal',10,39,2.5,[['slice',40]]),F('Tortilla wrap',8.5,49,7,[['wrap',62]]),F('Bagel',10,50,1.5,[['bagel',85]]),F('Rice cakes',8,79,3,[['cake',8]]),
+ F('Potato, raw',2,16,0.1,[['medium',175]]),F('Sweet potato, raw',1.6,17,0.1,[['medium',150]]),
+ F('Banana',1.1,20,0.3,[['medium',100]]),F('Apple',0.3,12,0.2,[['medium',150]]),F('Orange',0.9,9,0.1,[['medium',130]]),F('Blueberries',0.7,12,0.3,[['handful',80]]),F('Strawberries',0.7,6,0.3,[['handful',80]]),F('Avocado',1.9,1.9,19.5,[['half',70]]),
+ F('Broccoli',2.8,4,0.4,[['portion',80]]),F('Spinach',2.9,1.4,0.4,[['handful',30]]),F('Pepper, red',1,5,0.3,[['pepper',160]]),F('Onion',1.1,8,0.1,[['medium',110]]),F('Tomato',0.9,3,0.2,[['medium',85]]),F('Carrot',0.9,7,0.2,[['medium',60]]),F('Mushrooms',3.1,2.3,0.3),F('Peas, frozen',5.4,9.4,0.4,[['portion',80]]),
+ F('Chickpeas, tinned, drained',7,16,2.6),F('Kidney beans, tinned, drained',7,15,0.5),F('Lentils, cooked',9,12,0.4),F('Baked beans',4.7,12.5,0.2,[['half tin',207]]),F('Tofu, firm',12,1.5,7),
+ F('Whey protein powder',80,6,6,[['scoop',30]]),F('Hummus',7,10,20,[['tbsp',30]]),F('Dark chocolate, 70%',9,34,42,[['square',10]]),F('Honey',0.4,82,0,[['tsp',7]]),F('Sugar',0,100,0,[['tsp',4]])
+];
+function localSearch(q){const w=q.toLowerCase().split(/[\s,]+/).filter(Boolean);if(!w.length)return[];return FOODS.filter(x=>{const nm=x.name.toLowerCase();return w.every(t=>nm.includes(t)||(t.endsWith('s')&&nm.includes(t.slice(0,-1))))}).slice(0,8)}
+const per=x=>`per 100g · P ${n(x.p)} · C ${n(x.c)} · F ${n(x.f)}`;
+function showRes(){
+  const li=(k,x,i)=>`<li><button type="button" data-k="${k}" data-i="${i}"><span class="nm">${esc(x.name)}</span><span class="s">${esc(per(x))}</span></button></li>`;
+  let h='';
+  if(locList.length)h+='<li class="rh">Ingredients</li>'+locList.map((x,i)=>li('l',x,i)).join('');
+  if(offList.length)h+='<li class="rh">Packaged foods</li>'+offList.map((x,i)=>li('o',x,i)).join('');
+  $('fres').innerHTML=h;$('fres').hidden=!h;
+}
+let st;
+$('fname').addEventListener('input',()=>{prod=null;$('famt').hidden=true;offList=[];msg('');clearTimeout(st);st=setTimeout(()=>{locList=localSearch($('fname').value);showRes()},120)});
+function choose(x){
+  prod=x;$('fres').hidden=true;$('famt').hidden=false;msg('');
+  $('fu').innerHTML='<option value="-1">grams</option>'+x.u.map((u,i)=>`<option value="${i}">${esc(u[0])} (${n(u[1])}g)</option>`).join('');
+  if(x.u.length){$('fu').value='0';$('fq').value=1}else{$('fu').value='-1';$('fq').value=100}
+  applyAmt();$('fq').focus();$('fq').select?.();
 }
 function applyAmt(){
-  if(!prod)return;const g=+$('fg').value||0,m=prod.nutriments;
-  $('fname').value=pname(prod)+' '+n(g)+'g';
-  $('fp').value=n((+m.proteins_100g||0)*g/100);$('fc').value=n((+m.carbohydrates_100g||0)*g/100);$('ff').value=n((+m.fat_100g||0)*g/100);
-  $('fper').textContent=`Per 100g: P ${n(m.proteins_100g)} · C ${n(m.carbohydrates_100g)} · F ${n(m.fat_100g)}`;
+  if(!prod)return;const q=+$('fq').value||0,ui=+$('fu').value,u=prod.u[ui],g=u?q*u[1]:q;
+  $('fname').value=prod.name.replace(/, (raw|uncooked)$/,m=>m)+' · '+(u?`${n(q)} × ${u[0]} (${n(g)}g)`:`${n(g)}g`);
+  $('fp').value=n(prod.p*g/100);$('fc').value=n(prod.c*g/100);$('ff').value=n(prod.f*g/100);
+  $('fper').textContent=`${n(g)}g ≈ ${kcal({p:prod.p*g/100,c:prod.c*g/100,f:prod.f*g/100})} kcal · ${per(prod)}`;
 }
-$('fg').oninput=applyAmt;
+$('fq').oninput=applyAmt;$('fu').onchange=()=>{const u=prod?.u[+$('fu').value];$('fq').value=u?1:100;applyAmt()};
 $('fsearch').onclick=async()=>{
-  const q=$('fname').value.trim();
+  const q=$('fname').value.split(' · ')[0].trim();
   if(!q){msg('Type a food first, like “Greek yoghurt” or “Warburtons crumpets”.');$('fname').focus();return}
-  msg('Searching…');$('famt').hidden=true;prod=null;
+  msg('Searching packaged foods…');$('famt').hidden=true;prod=null;
   try{
-    const u=`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=15&fields=${FIELDS}&tagtype_0=countries&tag_contains_0=contains&tag_0=united-kingdom`;
-    const r=await (await fetch(u)).json();
-    const list=(r.products||[]).filter(has).slice(0,10);
-    if(!list.length){msg('Nothing found. Try fewer words, or type the numbers in.');$('fres').hidden=true;return}
-    msg('');window._res=list;
-    $('fres').innerHTML=list.map((p,i)=>{const m=p.nutriments;return `<li><button type="button" data-r="${i}"><span class="nm">${esc(pname(p))}</span><span class="s">per 100g · P ${n(m.proteins_100g)} · C ${n(m.carbohydrates_100g)} · F ${n(m.fat_100g)}</span></button></li>`}).join('');
-    $('fres').hidden=false;
+    const base=`${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=15&fields=${FIELDS}`;
+    let r=await (await fetch(base+'&tagtype_0=countries&tag_contains_0=contains&tag_0=united-kingdom')).json();
+    let list=(r.products||[]).filter(has);
+    if(!list.length){r=await (await fetch(base)).json();list=(r.products||[]).filter(has)}
+    offList=list.slice(0,10).map(conv);locList=localSearch(q);
+    msg(offList.length?'':'No packaged foods found. Try fewer words.');showRes();
   }catch(e){msg('Couldn’t reach the food database. Check your signal and try again.')}
 };
-$('fres').onclick=e=>{const b=e.target.closest('[data-r]');if(b)choose(window._res[+b.dataset.r])};
+$('fres').onclick=e=>{const b=e.target.closest('[data-k]');if(b)choose((b.dataset.k==='l'?locList:offList)[+b.dataset.i])};
 async function lookup(code){
   msg('Looking up '+code+'…');
   try{const r=await (await fetch(`${OFF}/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`)).json();
-    if(r.status===1&&has(r.product)){msg('');choose(r.product)}else msg('That barcode isn’t in the database yet. Type the label numbers in instead.');
+    if(r.status===1&&has(r.product)){choose(conv(r.product))}else msg('That barcode isn’t in the database yet. Type the label numbers in instead.');
   }catch(e){msg('Couldn’t reach the food database. Check your signal and try again.')}
 }
 async function stopScan(){try{if(scanner){await scanner.stop();scanner.clear()}}catch(e){}scanner=null;$('reader').hidden=true;$('fscan').textContent='📷 Scan barcode'}
@@ -476,11 +546,41 @@ $('fscan').onclick=async()=>{
   scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:130}},code=>{stopScan();lookup(code)},()=>{})
     .catch(()=>{stopScan();msg('Couldn’t open the camera. Allow camera access for this site in Settings › Safari.')});
 };
-$('ffood').addEventListener('submit',()=>{msg('');$('famt').hidden=true;$('fres').hidden=true;prod=null;stopScan()});
+$('ffood').addEventListener('submit',()=>{msg('');$('famt').hidden=true;$('fres').hidden=true;prod=null;offList=[];locList=[];stopScan()});
 
 /* ---------- backup ---------- */
 $('bk').onclick=()=>{const b=new Blob([JSON.stringify({app:'lift-log',days,cfg})],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='lift-log-backup-'+key(new Date())+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
 $('rs').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!o.days||!o.cfg)throw 0;days=o.days;cfg={...cfg,...o.cfg};lsSave();toast('Backup restored ✿');render()}catch(_){toast('That isn’t a Lift log backup')}e.target.value=''};
+
+
+/* ---------- measurements + strength reports ---------- */
+const MEAS=[['waist','Waist'],['hips','Hips'],['chest','Chest'],['thigh','Thigh'],['arm','Arm']];
+let selM='waist';
+const fmtD=k=>parse(k).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+function mSeries(m){return Object.keys(days).filter(k=>days[k].meas&&days[k].meas[m]).sort().map(k=>[k,+days[k].meas[m]])}
+function rMeas(){
+  const cm=day(cur).meas||{};for(const[m]of MEAS)$('m-'+m).value=cm[m]??'';
+  const rows=MEAS.map(([m,nm])=>{const s=mSeries(m);if(!s.length)return'';const L=s.at(-1)[1],ch=n(L-s[0][1]);
+    const cls=ch<0?'':ch>0?'down':'flat';
+    return `<li class="gain"><div class="top"><b>${nm}</b><span class="badge ${s.length>1?cls:'flat'}">${s.length>1?(ch>0?'+':'')+ch+' cm':'First entry'}</span></div><span class="s">${n(L)} cm now${s.length>1?' · '+n(s[0][1])+' cm on '+esc(fmtD(s[0][0])):''}</span></li>`}).join('');
+  $('mtable').innerHTML=rows||'<li class="empty">Add your measurements above, then every couple of weeks, to see them change.</li>';
+  $('mpick').innerHTML=MEAS.map(([m,nm])=>`<button type="button" data-mm="${m}" class="${m===selM?'on':''}">${nm}</button>`).join('');
+  line($('mchart'),mSeries(selM),'cm');
+}
+function rGains(){
+  const out=[];
+  for(const ex of allEx()){
+    const ses=Object.keys(days).sort().map(k=>{const s=days[k].sets.filter(x=>x.ex===ex);return s.length?[k,Math.max(...s.map(x=>+x.w||0))]:null}).filter(Boolean);
+    if(!ses.length)continue;const a=ses[0][1],b=ses.at(-1)[1],best=Math.max(...ses.map(x=>x[1]));
+    out.push({ex,a,b,best,d:n(b-a),pct:a?Math.round((b-a)/a*100):null,cnt:ses.length,since:ses[0][0]});
+  }
+  out.sort((x,y)=>y.d-x.d);
+  $('gains').innerHTML=out.length?out.map(g=>{
+    const cls=g.d>0?'':g.d<0?'down':'flat',lab=g.cnt<2?'1 session':(g.d>0?'+':'')+g.d+'kg'+(g.pct&&g.d?` (${g.pct>0?'+':''}${g.pct}%)`:'');
+    return `<li class="gain"><div class="top"><b>${esc(g.ex)}</b><span class="badge ${g.cnt<2?'flat':cls}">${esc(lab)}</span></div><span class="s">${g.cnt<2?n(g.b)+'kg so far':n(g.a)+'kg → '+n(g.b)+'kg since '+esc(fmtD(g.since))} · best ${n(g.best)}kg · ${g.cnt} session${g.cnt>1?'s':''}</span></li>`}).join(''):'<li class="empty">Log a few workouts and your strength gains will show up here.</li>';
+}
+$('fmeas').onsubmit=e=>{e.preventDefault();const m={};for(const[k]of MEAS){const v=$('m-'+k).value;if(v!=='')m[k]=n(v)}const d=day(cur);if(Object.keys(m).length)d.meas=m;else delete d.meas;saveDay(cur);toast('Measurements saved ✿');render()};
+$('mpick').onclick=e=>{const b=e.target.closest('[data-mm]');if(b){selM=b.dataset.mm;rMeas()}};
 
 /* ---------- events ---------- */
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b){view=b.dataset.v;render();scrollTo(0,0)}};
@@ -512,7 +612,7 @@ $('fwt').onsubmit=e=>{e.preventDefault();const v=$('wt').value;day(cur).weight=v
 $('pex').onchange=rLift;
 
 for(const id of['tp','tc','tf'])$(id).oninput=tk;
-$('ftgt').onsubmit=e=>{e.preventDefault();cfg.targets={p:+$('tp').value||0,c:+$('tc').value||0,f:+$('tf').value||0};saveCfg();toast('Targets saved')};
+$('ftgt').onsubmit=e=>{e.preventDefault();cfg.targets={p:+$('tp').value||0,c:+$('tc').value||0,f:+$('tf').value||0};cfg.goal=+$('tg').value||null;saveCfg();toast('Targets saved')};
 $('mlist').onclick=e=>{const b=e.target.closest('[data-dm]');if(!b)return;cfg.meals.splice(+b.dataset.dm,1);saveCfg();render()};
 
 const ro=new ResizeObserver(()=>{if(view==='prog')rProg()});ro.observe($('wchart'));
