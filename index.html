@@ -68,6 +68,20 @@ li.item .t{flex:1;font-weight:700}li.item .s{color:var(--mute);font-size:14px;fo
 .gain b{font-weight:800}.gain .s{color:var(--mute);font-size:14px}
 .badge{flex:none;font-size:13px;font-weight:800;border-radius:999px;padding:2px 10px;background:#e3f6ec;color:#2f9e6f}
 .badge.flat{background:#f3eaff;color:var(--acc)}.badge.down{background:#ffeae3;color:#c25a43}
+.bmi-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.bmi-top .num{font-size:48px;color:var(--acc)}
+.cat{font-weight:800;font-size:15px;border-radius:999px;padding:4px 12px}
+.scale{position:relative;margin:18px 0 6px}
+.scale .segs{display:flex;height:14px;border-radius:999px;overflow:hidden}
+.scale .segs i{display:block;height:100%}
+.scale .mk{position:absolute;top:-6px;width:4px;height:26px;border-radius:4px;background:var(--ink);transform:translateX(-50%);box-shadow:0 0 0 3px #fff}
+.scale .mk.g{background:none;border:2px dashed var(--acc);box-shadow:none;width:0}
+.ticks{position:relative;height:16px;font-size:12px;color:var(--mute);font-weight:700}.ticks span{position:absolute;transform:translateX(-50%)}.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:2px}
+.ph .lab{margin:0}
+.ed{min-height:32px;padding:0 10px;border:0;border-radius:999px;background:#fff;color:var(--acc);font-size:13px;font-weight:800;box-shadow:none;flex:none}
+.pi.edit{display:grid;gap:10px;outline:2px solid #d9c4fa}
+.pi .rm{width:auto;min-height:36px;color:#c25a43;font-size:14px;font-weight:700;justify-self:center}
 .res .rh{font-size:12px;font-weight:800;color:var(--acc);padding:4px 4px 0}
 .res .s{font-size:13px;color:var(--mute);font-weight:400}
 .hint{color:var(--mute);font-size:14px;margin:8px 0 0}
@@ -195,6 +209,8 @@ nav button[aria-current=true]{background:linear-gradient(120deg,var(--acc),var(-
       <div class="stat" id="wstat"></div>
       <svg id="wchart" height="180" role="img" aria-label="Bodyweight over time"></svg>
     </div>
+    <h2>BMI</h2>
+    <div class="card" id="bmi"></div>
     <h2>Measurements</h2>
     <form id="fmeas" class="card row">
       <div class="row r3">
@@ -230,6 +246,7 @@ nav button[aria-current=true]{background:linear-gradient(120deg,var(--acc),var(-
         <label>Fat g<input id="tf" type="number" inputmode="numeric" min="0"></label>
       </div>
       <p class="hint" id="tk"></p>
+      <label>Height cm<input id="th" type="number" inputmode="decimal" step="any" min="0"></label>
       <label>Goal weight kg<input id="tg" type="number" inputmode="decimal" step="any" min="0"></label>
       <button class="go">Save targets</button>
     </form>
@@ -266,14 +283,14 @@ const kcal=o=>Math.round(4*(+o.p||0)+4*(+o.c||0)+9*(+o.f||0));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 
 let days={};            // key -> {foods:[],sets:[],weight}
-let cfg={targets:{p:150,c:250,f:70},meals:[],plan:{done:{}},goal:63};
+let cfg={targets:{p:150,c:250,f:70},meals:[],plan:{done:{}},goal:63,height:167};
 let cur=key(new Date());
 let view='food';
 let db=null;
 
 /* ---------- storage: claude db, else this browser ---------- */
 const LS='liftlog-v1';
-function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS)||'{}');if(o.days)days=o.days;if(o.cfg)cfg={...cfg,...o.cfg}}catch(e){}}
+function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS)||'{}');if(o.days)days=o.days;if(o.cfg)cfg={...cfg,...o.cfg};if(cfg.height==null)cfg.height=167}catch(e){}}
 function lsSave(){try{localStorage.setItem(LS,JSON.stringify({days,cfg}))}catch(e){}}
 const chains={};
 function queue(path,fn){chains[path]=(chains[path]||Promise.resolve()).then(fn).catch(e=>toast(e?.code==='quota_exceeded'?'Storage full':'Could not save'));}
@@ -371,7 +388,7 @@ function rProg(){
     if(cfg.goal){const tg=n(L-cfg.goal);st.push(['To goal ('+n(cfg.goal)+'kg)',tg>0?tg+'kg':'Reached ✿'])}}
   $('wstat').innerHTML=st.map(([a,b])=>`<div><span class="num">${esc(b)}</span><small>${esc(a)}</small></div>`).join('');
   line($('wchart'),w,'kg');
-  rMeas();rGains();
+  rBmi(w);rMeas();rGains();
   const ex=allEx(),sel=$('pex'),was=sel.value;
   sel.innerHTML=ex.length?ex.map(e=>`<option>${esc(e)}</option>`).join(''):'<option value="">No lifts logged yet</option>';
   if(ex.includes(was))sel.value=was;
@@ -386,7 +403,7 @@ function rLift(){
 }
 
 function rSet(){
-  const t=cfg.targets;$('tp').value=t.p;$('tc').value=t.c;$('tf').value=t.f;$('tg').value=cfg.goal??'';tk();
+  const t=cfg.targets;$('tp').value=t.p;$('tc').value=t.c;$('tf').value=t.f;$('tg').value=cfg.goal??'';$('th').value=cfg.height??'';tk();
   $('mlist').innerHTML=cfg.meals.length?cfg.meals.map((m,i)=>`<li class="item"><span class="t">${esc(m.name)}<br><span class="s">P ${n(m.p)} · C ${n(m.c)} · F ${n(m.f)} · ${kcal(m)} kcal</span></span><button class="x" data-dm="${i}" aria-label="Delete meal">×</button></li>`).join(''):'<li class="empty">No saved meals yet.</li>';
   $('store').textContent='Food data from Open Food Facts (openfoodfacts.org).';
 }
@@ -416,14 +433,16 @@ function rPlan(){
   if(!picked)[selW,selD]=nextSession();
   const day_=PLAN[selD-1],done=pdone(),isDone=!!done[selW+'-'+selD];
   const total=Object.keys(done).length;
-  const items=[...day_.x,...(day_.abs?ABS:[])];
+  const items=dayItems(selD);
   names=[];const today=day(cur).sets;
   const row=(it,i)=>{
-    const lab=it.abs?'<div class="lab abs">Abs</div>':it.ss?'<div class="lab">Superset — one set of each, back to back</div>':'';
+    if(editIdx===i)return editRow(it,i);
+    const lab0=it.abs?'<span class="lab abs">Abs</span>':it.n.length>1?'<span class="lab">Superset — one set of each, back to back</span>':'<span></span>';
+    const lab=`<div class="ph">${lab0}<button type="button" class="ed" data-ed="${i}">✎ Swap / edit</button></div>`;
     const note=it.note||(i===0?'Moderate weight':'Add weight progressively');
-    return `<li class="pi">${lab}${it.n.map(nm=>{
+    return `<li class="pi">${lab}${it.n.filter(Boolean).map(nm=>{
       const k=names.push(nm)-1,v=vals[nm]||(vals[nm]=dflt(nm)),dn=today.filter(x=>x.ex===nm),tgt=it.sets||3;
-      return `<div class="lg"><div class="lh"><span class="nm">${esc(nm)}</span><span class="sr ${dn.length>=tgt?'ok':''}">${dn.length>=tgt?'✓ ':''}${dn.length}/${tgt} sets · ${it.abs?'10':'8–10'} reps</span></div>
+      return `<div class="lg"><div class="lh"><span class="nm">${esc(nm)}</span><span class="sr ${dn.length>=tgt?'ok':''}">${dn.length>=tgt?'✓ ':''}${dn.length}/${tgt} sets · ${esc(it.reps||(it.abs?'10':'8–10'))} reps</span></div>
       ${dn.length?`<div class="sets">${dn.map(x=>`<span class="set">${n(x.w)}kg × ${esc(x.r)}<button type="button" class="x" data-ds="${esc(x.id)}" aria-label="Remove set">×</button></span>`).join('')}</div>`:''}
       <div class="ctl"><div><div class="cap">Weight (kg)</div><div class="stp"><button type="button" data-a="wm" data-k="${k}" aria-label="Less weight">−</button><input id="pw${k}" aria-label="Weight" data-f="w" data-k="${k}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v.w)}"><button type="button" data-a="wp" data-k="${k}" aria-label="More weight">+</button></div></div>
       <div><div class="cap">Reps</div><div class="stp"><button type="button" data-a="rm" data-k="${k}" aria-label="Fewer reps">−</button><input id="pr${k}" aria-label="Reps" data-f="r" data-k="${k}" type="number" inputmode="numeric" min="1" value="${esc(v.r)}"><button type="button" data-a="rp" data-k="${k}" aria-label="More reps">+</button></div></div>
@@ -434,12 +453,14 @@ function rPlan(){
   <div class="prog">${total} of ${WEEKS*5} sessions done</div><div class="bar"><i style="width:${total/(WEEKS*5)*100}%;background:linear-gradient(90deg,var(--acc),var(--acc2))"></i></div>
   <p class="tips">Warm up with 10–15 min of mobility · rest about 3 min between sets · 35 min cardio after · finish with a full-body stretch. Your last weight fills in by itself, so just tap Log set.</p>
   <ul class="plist">${items.map(row).join('')}</ul>
+  <div class="row r2" style="margin-top:10px"><button type="button" class="soft" id="padd">+ Add exercise</button>${cfg.custom?.[selD]?'<button type="button" class="soft" id="preset">Reset to original</button>':''}</div>
   <button type="button" class="${isDone?'':'go'}" id="pdone" style="width:100%;margin-top:12px">${isDone?'Undo “done” for this day':'Mark Day '+selD+' done 🎉'}</button>`;
 }
 $('plan').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.w){selW=+b.dataset.w;picked=true;rPlan();return}
-  if(b.dataset.d){selD=+b.dataset.d;picked=true;rPlan();return}
+  if(planEdit(b))return;
+  if(b.dataset.w){selW=+b.dataset.w;picked=true;editIdx=null;rPlan();return}
+  if(b.dataset.d){selD=+b.dataset.d;picked=true;editIdx=null;rPlan();return}
   if(b.dataset.ds){const d=day(cur);d.sets=d.sets.filter(x=>x.id!==b.dataset.ds);saveDay(cur);render();return}
   const a=b.dataset.a;
   if(a){
@@ -553,6 +574,68 @@ $('bk').onclick=()=>{const b=new Blob([JSON.stringify({app:'lift-log',days,cfg})
 $('rs').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!o.days||!o.cfg)throw 0;days=o.days;cfg={...cfg,...o.cfg};lsSave();toast('Backup restored ✿');render()}catch(_){toast('That isn’t a Lift log backup')}e.target.value=''};
 
 
+
+
+/* ---------- editing the plan ---------- */
+let editIdx=null;
+const clone=o=>JSON.parse(JSON.stringify(o));
+function dayItems(d){const c=cfg.custom?.[d];if(c)return c;const p=PLAN[d-1];return[...p.x,...(p.abs?ABS:[])]}
+function setItems(d,arr){cfg.custom={...(cfg.custom||{}),[d]:arr};saveCfg()}
+function exNames(){const s=new Set(allEx());for(const p of PLAN)for(const x of p.x)x.n.forEach(v=>s.add(v));ABS.forEach(x=>s.add(x.n[0]));return[...s].sort()}
+function editRow(it,i){
+  const opts=exNames().map(v=>`<option value="${esc(v)}">`).join('');
+  return `<li class="pi edit"><datalist id="exall">${opts}</datalist>
+  ${it.n.map((nm,j)=>`<label>${it.n.length>1?'Exercise '+(j+1):'Exercise'}<input id="ed-n${j}" list="exall" value="${esc(nm)}" placeholder="Type or pick an exercise" autocomplete="off"></label>`).join('')}
+  <div class="row r2"><label>Sets<input id="ed-s" type="number" inputmode="numeric" min="1" max="20" value="${esc(it.sets||3)}"></label><label>Reps<input id="ed-r" value="${esc(it.reps||(it.abs?'10':'8–10'))}"></label></div>
+  <label>Note<input id="ed-t" value="${esc(it.note||'')}" placeholder="Optional, e.g. slow on the way down"></label>
+  ${it.n.length>1?'':'<label class="chk"><input type="checkbox" id="ed-ss"> Make it a superset (add a second exercise)</label>'}
+  <div class="row r2"><button type="button" class="go" data-es="${i}">Save</button><button type="button" data-ec="1">Cancel</button></div>
+  <button type="button" class="x rm" data-er="${i}">Remove this exercise</button></li>`;
+}
+function planEdit(b){
+  const items=clone(dayItems(selD));
+  if(b.dataset.ed!=null){editIdx=+b.dataset.ed;rPlan();setTimeout(()=>{$('ed-n0')?.focus();$('ed-n0')?.select?.()},30);return true}
+  if(b.dataset.ec){if(items[editIdx]&&!items[editIdx].n.some(Boolean)){items.splice(editIdx,1);setItems(selD,items)}editIdx=null;rPlan();return true}
+  if(b.dataset.er!=null){items.splice(+b.dataset.er,1);setItems(selD,items);editIdx=null;toast('Exercise removed');rPlan();return true}
+  if(b.dataset.es!=null){
+    const i=+b.dataset.es,it=items[i];
+    const names=it.n.map((_,j)=>$('ed-n'+j).value.trim()).filter(Boolean);
+    if(!names.length){toast('Add an exercise name');return true}
+    if($('ed-ss')?.checked)names.push('');
+    const known=allEx();
+    it.n=names.map(v=>known.find(k=>k.toLowerCase()===v.toLowerCase())||v);
+    it.sets=Math.max(1,Math.round(+$('ed-s').value||3));it.reps=$('ed-r').value.trim()||'8–10';
+    const t=$('ed-t').value.trim();if(t)it.note=t;else delete it.note;
+    delete it.es;delete it.ss;
+    setItems(selD,items);
+    if(names.includes('')){it.n=names;rPlan();setTimeout(()=>$('ed-n'+(names.length-1))?.focus(),30);return true}
+    editIdx=null;toast('Plan updated ✿');rPlan();return true}
+  if(b.id==='padd'){items.push({n:[''],sets:3,reps:'8–10'});setItems(selD,items);editIdx=items.length-1;rPlan();setTimeout(()=>$('ed-n0')?.focus(),30);return true}
+  if(b.id==='preset'){const c={...cfg.custom};delete c[selD];cfg.custom=c;saveCfg();editIdx=null;toast('Back to the original Day '+selD);rPlan();return true}
+  return false;
+}
+
+/* ---------- BMI ---------- */
+const BMI_BANDS=[[18.5,'Underweight','#c9b3f2','#efe6ff','#6b3fb8'],[25,'Healthy weight','#8fd6b0','#e3f6ec','#2f7d57'],[30,'Overweight','#ffb59f','#ffeae3','#b5502f'],[99,'Obese','#e98ab9','#fde6f1','#a83a72']];
+const bmiOf=(kg,cm)=>kg/((cm/100)**2);
+const band=b=>BMI_BANDS.find(x=>b<x[0]);
+function rBmi(w){
+  const el=$('bmi'),h=+cfg.height;
+  if(!h){el.innerHTML='<p class="empty">Add your height in Settings to see your BMI.</p>';return}
+  if(!w.length){el.innerHTML=`<p class="empty">Save your weight above and your BMI will appear here (height ${n(h)} cm).</p>`;return}
+  const kg=w.at(-1)[1],b=bmiOf(kg,h),bd=band(b),lo=15,hi=35,pos=v=>Math.min(100,Math.max(0,(v-lo)/(hi-lo)*100));
+  const segs=[[lo,18.5],[18.5,25],[25,30],[30,hi]].map(([x,y],i)=>`<i style="width:${(y-x)/(hi-lo)*100}%;background:${BMI_BANDS[i][2]}"></i>`).join('');
+  const g=cfg.goal?bmiOf(cfg.goal,h):null;
+  const hmin=n(18.5*(h/100)**2),hmax=n(24.9*(h/100)**2);
+  let extra='';
+  if(w.length>1){const b0=bmiOf(w[0][1],h),d=Math.round((b-b0)*10)/10;if(d)extra=` · ${d>0?'+':''}${d} since you started`}
+  el.innerHTML=`<div class="bmi-top"><span><span class="num">${b.toFixed(1)}</span></span><span class="cat" style="background:${bd[3]};color:${bd[4]}">${bd[1]}</span></div>
+  <p class="hint" style="margin:4px 0 0">${n(kg)} kg at ${n(h)} cm${extra}</p>
+  <div class="scale"><div class="segs">${segs}</div>${g?`<span class="mk g" style="left:${pos(g)}%" title="Goal"></span>`:''}<span class="mk" style="left:${pos(b)}%"></span></div>
+  <div class="ticks">${[15,18.5,25,30,35].map(v=>`<span style="left:${pos(v)}%">${v}</span>`).join('')}</div>
+  <p class="hint">At ${n(h)} cm, the healthy BMI range (18.5–24.9) is about ${hmin}–${hmax} kg.${g?` Your goal of ${n(cfg.goal)} kg is a BMI of ${g.toFixed(1)} (dashed line).`:''} BMI doesn’t tell muscle from fat, so as you build muscle, your measurements are a better guide.</p>`;
+}
+
 /* ---------- measurements + strength reports ---------- */
 const MEAS=[['waist','Waist'],['hips','Hips'],['chest','Chest'],['thigh','Thigh'],['arm','Arm']];
 let selM='waist';
@@ -612,7 +695,7 @@ $('fwt').onsubmit=e=>{e.preventDefault();const v=$('wt').value;day(cur).weight=v
 $('pex').onchange=rLift;
 
 for(const id of['tp','tc','tf'])$(id).oninput=tk;
-$('ftgt').onsubmit=e=>{e.preventDefault();cfg.targets={p:+$('tp').value||0,c:+$('tc').value||0,f:+$('tf').value||0};cfg.goal=+$('tg').value||null;saveCfg();toast('Targets saved')};
+$('ftgt').onsubmit=e=>{e.preventDefault();cfg.targets={p:+$('tp').value||0,c:+$('tc').value||0,f:+$('tf').value||0};cfg.goal=+$('tg').value||null;cfg.height=+$('th').value||null;saveCfg();toast('Targets saved')};
 $('mlist').onclick=e=>{const b=e.target.closest('[data-dm]');if(!b)return;cfg.meals.splice(+b.dataset.dm,1);saveCfg();render()};
 
 const ro=new ResizeObserver(()=>{if(view==='prog')rProg()});ro.observe($('wchart'));
